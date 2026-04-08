@@ -1,89 +1,192 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>套利与反水计算器</title>
+    <title>平台反水打水计算器 + 实时抽水盈亏</title>
     <style>
-        body { font-family: Arial, sans-serif; background:#f5f5f5; margin:0; padding:20px; }
-        .container { max-width:600px; margin:auto; background:white; padding:20px; border-radius:12px; box-shadow:0 4px 12px rgba(0,0,0,0.1);} 
-        h2 { text-align:center; }
-        .row { display:flex; gap:10px; margin-bottom:10px; }
-        input { flex:1; padding:8px; font-size:16px; }
-        .result { margin-top:15px; font-size:16px; }
-        .profit-positive { color:green; }
-        .profit-negative { color:red; }
-        .meta { color:gray; }
+        * {
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+        body {
+            padding: 20px;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+        .container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        .item {
+            display: flex;
+            flex-direction: column;
+        }
+        label {
+            margin-bottom: 4px;
+            font-weight: bold;
+        }
+        input, select {
+            padding: 6px 8px;
+            font-size: 14px;
+        }
+        #result {
+            margin-top: 15px;
+            padding: 10px;
+            border: 1px solid #ccc;
+            min-height: 120px;
+            white-space: pre-line;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        .mode-box {
+            grid-column: 1 / 3;
+            margin-bottom: 5px;
+        }
+        .green { color: green; font-weight: bold; }
+        .red { color: red; font-weight: bold; }
+        .gray { color: #666; font-size: 13px; }
     </style>
 </head>
 <body>
-<div class="container">
-    <h2>套利 + 反水计算器</h2>
-
-    <div class="row">
-        <input id="oddsA" placeholder="平台A赔率" type="number" step="0.01">
-        <input id="oddsB" placeholder="平台B赔率" type="number" step="0.01">
+    <div class="mode-box">
+        <label>交收模式：</label>
+        <select id="mode">
+            <option>A 1倍交收</option>
+            <option>A 0.5倍交收</option>
+            <option>A 0.25倍交收</option>
+            <option>A 0.6倍交收</option>
+        </select>
     </div>
 
-    <div class="row">
-        <input id="stakeA" placeholder="平台A投注" type="number" step="0.01">
-        <input id="stakeB" placeholder="平台B投注" type="number" step="0.01">
+    <div class="container">
+        <div class="item">
+            <label>平台A</label>
+        </div>
+        <div class="item">
+            <label>平台B</label>
+        </div>
+
+        <div class="item">
+            <label>赔率</label>
+            <input type="number" id="oddsA" step="0.01">
+        </div>
+        <div class="item">
+            <label>赔率</label>
+            <input type="number" id="oddsB" step="0.01">
+        </div>
+
+        <div class="item">
+            <label>投注</label>
+            <input type="number" id="stakeA" step="0.01">
+        </div>
+        <div class="item">
+            <label>投注</label>
+            <input type="number" id="stakeB" step="0.01">
+        </div>
+
+        <div class="item">
+            <label>反水(%) 仅盈亏计算</label>
+            <input type="number" id="rebateA" step="0.01" value="0">
+        </div>
+        <div class="item">
+            <label>反水(%) 仅盈亏计算</label>
+            <input type="number" id="rebateB" step="0.01" value="0">
+        </div>
     </div>
 
-    <div class="row">
-        <input id="rebateA" placeholder="平台A反水%" type="number" step="0.1">
-        <input id="rebateB" placeholder="平台B反水%" type="number" step="0.1">
-    </div>
-
-    <div class="result" id="result"></div>
-</div>
+    <div id="result"></div>
 
 <script>
-const inputs = document.querySelectorAll('input');
-inputs.forEach(i => i.addEventListener('input', calculate));
+const mode = document.getElementById('mode');
+const oddsA = document.getElementById('oddsA');
+const oddsB = document.getElementById('oddsB');
+const stakeA = document.getElementById('stakeA');
+const stakeB = document.getElementById('stakeB');
+const rebateA = document.getElementById('rebateA');
+const rebateB = document.getElementById('rebateB');
+const result = document.getElementById('result');
 
-function calculate(){
-    const oddsA = parseFloat(document.getElementById('oddsA').value);
-    const oddsB = parseFloat(document.getElementById('oddsB').value);
-    let stakeA = parseFloat(document.getElementById('stakeA').value);
-    let stakeB = parseFloat(document.getElementById('stakeB').value);
-    const rebateA = parseFloat(document.getElementById('rebateA').value)/100 || 0;
-    const rebateB = parseFloat(document.getElementById('rebateB').value)/100 || 0;
+// 标记当前正在修改哪一边，防止循环触发
+let updating = false;
 
-    if(!oddsA || !oddsB){ document.getElementById('result').innerHTML=''; return; }
+const inputs = [oddsA, oddsB, stakeA, stakeB, rebateA, rebateB];
+inputs.forEach(i => i.addEventListener('input', calculateAll));
+mode.addEventListener('change', calculateAll);
 
-    if(stakeA && !stakeB){
-        stakeB = stakeA * oddsA / oddsB;
-        document.getElementById('stakeB').value = stakeB.toFixed(2);
-    }else if(stakeB && !stakeA){
-        stakeA = stakeB * oddsB / oddsA;
-        document.getElementById('stakeA').value = stakeA.toFixed(2);
+function calculateAll() {
+    if (updating) return;
+    updating = true;
+
+    const modeText = mode.value;
+    let factorA = 1.0;
+    if (modeText.includes('0.5')) factorA = 0.5;
+    else if (modeText.includes('0.25')) factorA = 0.25;
+    else if (modeText.includes('0.6')) factorA = 0.6;
+
+    const oA = parseFloat(oddsA.value) || 0;
+    const oB = parseFloat(oddsB.value) || 0;
+    let sA = parseFloat(stakeA.value) || 0;
+    let sB = parseFloat(stakeB.value) || 0;
+    const rA = (parseFloat(rebateA.value) || 0) / 100;
+    const rB = (parseFloat(rebateB.value) || 0) / 100;
+
+    if (oA <= 0 || oB <= 0) {
+        result.innerHTML = '';
+        updating = false;
+        return;
     }
 
-    const vig = (1 - 1/oddsA - 1/oddsB) * 100;
-    let html = `<b>抽水: ${vig.toFixed(2)}%</b><br><br>`;
-
-    function profitLine(label, profit, turnover, rebate){
-        const cls = profit >= 0 ? 'profit-positive' : 'profit-negative';
-        return `${label}: <span class="${cls}">${profit.toFixed(2)}</span> <span class="meta">流水: ${turnover.toFixed(2)} 反水: ${rebate.toFixed(2)}</span><br>`;
+    // 自动互算逻辑：只填一边，另一边自动算出
+    if (sA > 0 && sB === 0) {
+        sB = sA * oA / oB * factorA;
+        stakeB.value = sB.toFixed(2);
+    } else if (sB > 0 && sA === 0) {
+        sA = sB * oB / (oA * factorA);
+        stakeA.value = sA.toFixed(2);
     }
 
-    if(stakeA && stakeB){
-        if(rebateA>0){
-            const win = stakeA*(oddsA-1) - stakeB + stakeA*(oddsA-1)*rebateA;
-            const lose = stakeB*(oddsB-1) - stakeA + stakeA*rebateA;
-            html += profitLine('A赢', win, stakeA*(oddsA-1), stakeA*(oddsA-1)*rebateA);
-            html += profitLine('A输', lose, stakeA, stakeA*rebateA);
-        }
-        if(rebateB>0){
-            const win = stakeB*(oddsB-1) - stakeA + stakeB*(oddsB-1)*rebateB;
-            const lose = stakeA*(oddsA-1) - stakeB + stakeB*rebateB;
-            html += profitLine('B赢', win, stakeB*(oddsB-1), stakeB*(oddsB-1)*rebateB);
-            html += profitLine('B输', lose, stakeB, stakeB*rebateB);
-        }
+    // 抽水
+    const overround = 1 / oA + 1 / oB;
+    const vig = (overround - 1) * 100;
+    let html = '';
+    if (vig >= 0) {
+        html += `<b>抽水: ${vig.toFixed(2)}%</b><br><br>`;
+    } else {
+        html += `<b>理论套利/负抽水: ${vig.toFixed(2)}%</b><br><br>`;
     }
 
-    document.getElementById('result').innerHTML = html;
+    if (sA > 0 && sB > 0) {
+        // A赢
+        const turnAWin = sA * (oA - 1) * factorA;
+        const turnBLose = sB;
+        const rebAWin = turnAWin * rA;
+        const rebBLose = turnBLose * rB;
+        const totalTurnWin = turnAWin + turnBLose;
+        const totalRebWin = rebAWin + rebBLose;
+        const profitWin = turnAWin - sB + totalRebWin;
+
+        // A输
+        const turnBWin = sB * (oB - 1);
+        const turnALose = sA * factorA;
+        const rebBWin = turnBWin * rB;
+        const rebALose = turnALose * rA;
+        const totalTurnLose = turnBWin + turnALose;
+        const totalRebLose = rebBWin + rebALose;
+        const profitLose = turnBWin - sA * factorA + totalRebLose;
+
+        html += colored('A赢利润', profitWin, totalTurnWin, totalRebWin);
+        html += colored('A输利润', profitLose, totalTurnLose, totalRebLose);
+    }
+
+    result.innerHTML = html;
+    updating = false;
+}
+
+function colored(label, profit, turn, reb) {
+    const cls = profit >= 0 ? 'green' : 'red';
+    return `${label}: <span class="${cls}">${profit.toFixed(2)}</span>
+            <span class="gray">流水: ${turn.toFixed(2)} 反水: ${reb.toFixed(2)}</span><br>`;
 }
 </script>
 </body>
